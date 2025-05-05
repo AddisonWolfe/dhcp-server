@@ -8,6 +8,23 @@
 
 
 extern bool debug;
-extern struct in_addr THIS_SERVER;
 
+typedef struct {
+    char address[16];
+    char chaddr[16];
+    bool released;
+} ipChaddrPair;
+
+ssize_t serve_dhcp(int);
+
+struct sockaddr_in build_address (const uint32_t , const char *);
+
+int setup_server (const char *, int);
+
+void build_packet(uint8_t **, size_t *, options_t *);
+
+ipChaddrPair *getIpPair(ipChaddrPair **, uint8_t *);
+
+
+bool isFree(ipChaddrPair **, const char *);
 #endif
