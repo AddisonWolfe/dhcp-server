@@ -43,16 +43,11 @@ int pairCount = 0;
     if (socketfd < 0)
         return -1;
 
-    struct timeval start, current;
-    gettimeofday(&start, NULL);
     ipChaddrPair *pairs = NULL;
 
     while (1) {
       printf("%d\n", ipCounter);
       printf("%d\n", pairCount);
-        gettimeofday(&current, NULL);
-        // Calculate elapsed time in seconds
-        long elapsed_time = current.tv_sec - start.tv_sec;
 
         struct sockaddr_in addr;
         memset(&addr, 0, sizeof(struct sockaddr_in));
@@ -77,10 +72,10 @@ int pairCount = 0;
         dhcp->op = 2;
 
         // determine chaddr/ip
-        ipChaddrPair *currentPair = getIpPair(&pairs, dhcp->chaddr);
+        ipChaddrPair *currentPair = getIpPair(&pairs, dhcp->chaddr, dhcp->hlen);
 
         printf("Current IP: %s\n", currentPair ? currentPair->address : "Not found");
-
+        printf("Current Chaddr: %02x:%02x:%02x:%02x:%02x:%02x\n", dhcp->chaddr[0], dhcp->chaddr[1], dhcp->chaddr[2],dhcp->chaddr[3], dhcp->chaddr[4], dhcp->chaddr[5]);
         struct in_addr myAddr;
         if (currentPair) {
             strncpy(currentAddress, currentPair->address, sizeof(currentAddress) - 1);
@@ -110,6 +105,7 @@ int pairCount = 0;
               if (strncmp(pairs[i].chaddr, (char*)dhcp->chaddr, 16) == 0) {
                   printf("Client %s is releasing IP %s\n", pairs[i].chaddr, pairs[i].address);
                   pairs[i].released = true;
+                  ipCounter--;
                   break;
               }
           }
@@ -134,9 +130,6 @@ int pairCount = 0;
 
         free(packet);
 
-        if (elapsed_time >= timeout) {
-            break;
-        }
     }
 
     return sentBytes;
@@ -262,29 +255,42 @@ build_packet(uint8_t **packet, size_t *size, options_t *opts) {
 }
 
 ipChaddrPair 
-*getIpPair(ipChaddrPair **pairs, uint8_t *chaddr) {
+*getIpPair(ipChaddrPair **pairs, uint8_t *chaddr, uint8_t hlen) {
   // Check if client already has a pair
+  bool found = false;
   for (int i = 0; i < pairCount; i++) {
-      if (strncmp((*pairs)[i].chaddr, (char *)chaddr, 16) == 0) {
-          // If the client already has a pair and the IP is released, reuse it
-          if ((*pairs)[i].released) {
-              (*pairs)[i].released = false; 
-          }
-
-          return &(*pairs)[i];  
+      if (compareChaddr((uint8_t *)(*pairs)[i].chaddr, chaddr, hlen)) {
+        // The hardware addresses match, return this pair
+        if ((*pairs)[i].released) {
+            (*pairs)[i].released = false;
+            printf("Pair was found\n");
+            found = true;
+        }
+        return &(*pairs)[i];
       }
   }
 
-  // If the client does not already have an IP, allocate a new one (if space allows)
-  if (ipCounter < MAX_IPS) {
+  // If the client does not already have an IP, and ipPairs is not 4, add earliest unbound ip
+  if (pairCount < MAX_IPS && found ==false) 
+  {
+      printf("Client was not found\n");
       ipChaddrPair *temp = realloc(*pairs, (pairCount + 1) * sizeof(ipChaddrPair));
       if (!temp) return NULL;
 
       *pairs = temp;
       ipChaddrPair *newPair = &(*pairs)[pairCount];
-      strncpy(newPair->address, ipAddresses[ipCounter], 16);
-      memcpy(newPair->chaddr, chaddr, 16);
-      newPair->released = false; 
+
+      //new code
+      for(int i=0; i<MAX_IPS; i++)
+      {
+        if(!isBound(pairs, ipAddresses[i]))
+        {
+          strncpy(newPair->address, ipAddresses[i], 16);
+          memcpy(newPair->chaddr, chaddr, 16);
+          newPair->released = false;
+          break;
+        }
+      }
 
       pairCount++;
       ipCounter++;
@@ -305,4 +311,21 @@ isFree(ipChaddrPair **pairs, const char *requestedAddress) {
       }
   }
   return true; 
+}
+
+bool
+isBound(ipChaddrPair **pairs, const char *requestedAddress){
+    for (int i = 0; i < pairCount; i++) {
+      // Check if the address is bound to a chaddr
+      if (strncmp((*pairs)[i].address, requestedAddress, 16) == 0) {
+          return true; 
+      }
+  }
+  return false; 
+}
+bool compareChaddr(uint8_t *chaddr1, uint8_t *chaddr2, uint8_t hlen) {
+  if (memcmp(chaddr2, chaddr1, hlen) == 0) {
+          return true;  // Return false as soon as a mismatch is found
+  }
+  return false;  // Return true if all bytes match
 }

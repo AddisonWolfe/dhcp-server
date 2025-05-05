@@ -23,8 +23,10 @@ int setup_server (const char *, int);
 
 void build_packet(uint8_t **, size_t *, options_t *);
 
-ipChaddrPair *getIpPair(ipChaddrPair **, uint8_t *);
+ipChaddrPair *getIpPair(ipChaddrPair **, uint8_t *, uint8_t);
 
-
+bool compareChaddr(uint8_t *, uint8_t *, uint8_t );
 bool isFree(ipChaddrPair **, const char *);
+
+bool isBound(ipChaddrPair **, const char *);
 #endif
